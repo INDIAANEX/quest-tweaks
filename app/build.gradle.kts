@@ -1,4 +1,5 @@
 plugins {
+    base.archivesName.set("IndianOptimization")
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
