@@ -1,24 +1,28 @@
 package com.example.questtweaks
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.Activity
-import android.app.Dialog
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
-import android.view.Window
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.*
 import dadb.AdbKeyPair
 import dadb.Dadb
 import java.io.File
 
 class MainActivity : Activity() {
+    private lateinit var root: LinearLayout
+    private lateinit var btn: Button
     private lateinit var log: TextView
-
-    private val bg = Color.parseColor("#121212")
-    private val btnBg = Color.parseColor("#2A2A2A")
+    private var bgAnim: ValueAnimator? = null
+    private var pulse: ObjectAnimator? = null
+    private var pulseY: ObjectAnimator? = null
+    private var running = false
 
     // Edit these if you want different values, then rebuild.
     private val port = 5555
@@ -29,64 +33,114 @@ class MainActivity : Activity() {
         "setprop debug.oculus.foveation.dynamic 1",
         "setprop debug.oculus.refreshRate 120",
         "setprop debug.oculus.cpuLevel 5",
-        "setprop debug.oculus.gpuLevel 5"
+        "setprop debug.oculus.gpuLevel 5",
+        "setprop debug.oculus.swapInterval 0",
+        "setprop debug.oculus.forcePacing 0",
+        "setprop debug.oculus.framePacing 0",
+        "setprop debug.oculus.asyncReprojection 0",
+        "setprop debug.oculus.fixedFoveatedRendering 0",
+        "setprop debug.oculus.lowPersistence 1",
+        "setprop debug.oculus.bloomEnabled 0",
+        "setprop debug.oculus.colorCorrection 0",
+        "setprop debug.oculus.latencyMode 0",
+        "setprop debug.oculus.vsync 0",
+        "setprop debug.oculus.multisample 0",
+        "setprop debug.oculus.sharpening 0",
+        "setprop debug.oculus.motionSmoothing 0"
     )
-
-    private fun darkButton(label: String, size: Float, onClick: () -> Unit) =
-        Button(this).apply {
-            text = label
-            textSize = size
-            setTextColor(Color.WHITE)
-            setBackgroundColor(btnBg)
-            setOnClickListener { onClick() }
-        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setBackgroundColor(bg)
-            setPadding(48, 48, 48, 48)
+            setPadding(48, 64, 48, 48)
         }
-        root.addView(darkButton("OPTIMIZE", 28f) { optimize() },
-            LinearLayout.LayoutParams(700, 220))
-        root.addView(darkButton("POP1 GUI", 22f) { showPop1() },
-            LinearLayout.LayoutParams(700, 160).apply { topMargin = 24 })
+
+        root.addView(TextView(this).apply {
+            text = "INDIAN Optimization"
+            textSize = 36f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setShadowLayer(28f, 0f, 0f, Color.CYAN)
+        }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = 64 })
+
+        btn = Button(this).apply {
+            text = "OPTIMIZE"
+            textSize = 30f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#00E5FF"), Color.parseColor("#7C4DFF"))
+            ).apply {
+                cornerRadius = 80f
+                setStroke(6, Color.WHITE)
+            }
+            setOnClickListener { optimize() }
+        }
+        root.addView(btn, LinearLayout.LayoutParams(720, 240))
 
         log = TextView(this).apply { textSize = 16f; setTextColor(Color.LTGRAY) }
         root.addView(ScrollView(this).apply { addView(log) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                .apply { topMargin = 48 })
         setContentView(root)
+
+        // Animated background: slowly shifting dark neon gradient.
+        bgAnim = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = 14000
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                val h = it.animatedValue as Float
+                val c1 = Color.HSVToColor(floatArrayOf(h, 0.85f, 0.28f))
+                val c2 = Color.HSVToColor(floatArrayOf((h + 70f) % 360f, 0.85f, 0.12f))
+                root.background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR, intArrayOf(c1, c2))
+            }
+            start()
+        }
+
+        startPulse()
     }
 
-    private fun showPop1() {
-        val dlg = Dialog(this)
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bg)
-            setPadding(48, 48, 48, 48)
+    // Idle animation: gentle breathing pulse.
+    private fun startPulse() {
+        pulse = ObjectAnimator.ofFloat(btn, "scaleX", 1f, 1.06f).apply {
+            duration = 900; repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator(); start()
         }
-        box.addView(TextView(this).apply {
-            text = "POP1 GUI"
-            textSize = 30f
-            setTextColor(Color.WHITE)
-        })
-        box.addView(View(this), LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        box.addView(darkButton("Close", 22f) { dlg.dismiss() })
-        dlg.setContentView(box)
-        dlg.show()
-        val dm = resources.displayMetrics
-        dlg.window?.setBackgroundDrawable(ColorDrawable(bg))
-        dlg.window?.setLayout((dm.widthPixels * 0.9).toInt(), (dm.heightPixels * 0.9).toInt())
+        pulseY = ObjectAnimator.ofFloat(btn, "scaleY", 1f, 1.06f).apply {
+            duration = 900; repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator(); start()
+        }
+    }
+
+    private fun stopPulse() {
+        pulse?.cancel(); pulseY?.cancel()
+        btn.scaleX = 1f; btn.scaleY = 1f
     }
 
     private fun say(msg: String) = runOnUiThread { log.append(msg + "\n") }
 
     private fun optimize() {
+        if (running) return
+        running = true
+        stopPulse()
+        btn.text = "OPTIMIZING..."
+        // Spin animation while working.
+        val spin = ObjectAnimator.ofFloat(btn, "rotationX", 0f, 360f).apply {
+            duration = 1200; repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator(); start()
+        }
         Thread {
+            var ok = false
             try {
                 val priv = File(filesDir, "adbkey")
                 val pub = File(filesDir, "adbkey.pub")
@@ -100,9 +154,24 @@ class MainActivity : Activity() {
                     }
                 }
                 say("Done. Restart the game.")
+                ok = true
             } catch (e: Exception) {
                 say("Error: ${e.message}")
             }
+            runOnUiThread {
+                spin.cancel()
+                btn.rotationX = 0f
+                btn.text = if (ok) "DONE ✓" else "TRY AGAIN"
+                running = false
+                btn.postDelayed({
+                    if (!running) { btn.text = "OPTIMIZE"; startPulse() }
+                }, 2500)
+            }
         }.start()
+    }
+
+    override fun onDestroy() {
+        bgAnim?.cancel(); pulse?.cancel(); pulseY?.cancel()
+        super.onDestroy()
     }
 }
