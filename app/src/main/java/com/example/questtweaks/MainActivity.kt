@@ -27,13 +27,13 @@ class MainActivity : Activity() {
     // Edit these if you want different values, then rebuild.
     private val port = 5555
     private val cmds = listOf(
-        "setprop debug.oculus.textureWidth 500",
-        "setprop debug.oculus.textureHeight 500",
+        "setprop debug.oculus.textureWidth 900",
+        "setprop debug.oculus.textureHeight 900",
         "setprop debug.oculus.foveation.level 4",
         "setprop debug.oculus.foveation.dynamic 1",
         "setprop debug.oculus.refreshRate 120",
-        "setprop debug.oculus.cpuLevel 5",
-        "setprop debug.oculus.gpuLevel 5",
+        "setprop debug.oculus.cpuLevel 8",
+        "setprop debug.oculus.gpuLevel 7",
         "setprop debug.oculus.swapInterval 0",
         "setprop debug.oculus.forcePacing 0",
         "setprop debug.oculus.framePacing 0",
