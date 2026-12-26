@@ -188,15 +188,23 @@ class MainActivity : Activity() {
                 if (!ensureConnected(m)) {
                     say("Not connected. Tap PAIR / CONNECT first (wireless debugging must be on).")
                 } else {
+                    say("Connected. Running ${cmds.size} commands...")
+                    var applied = 0
                     for (c in cmds) {
-                        val out = shell(m, c)
-                        say(c.removePrefix("setprop debug.oculus.") + (if (out.isNotEmpty()) " $out" else " ok"))
+                        val name = c.removePrefix("setprop debug.oculus.")
+                        try {
+                            val out = shell(m, c)
+                            say(name + (if (out.isNotEmpty()) " -> $out" else " ok"))
+                            applied++
+                        } catch (e: Exception) {
+                            say("$name FAILED: $e")
+                        }
                     }
-                    say("Done. Restart the game.")
-                    ok = true
+                    say("$applied/${cmds.size} commands ran. Restart the game.")
+                    ok = applied > 0
                 }
             } catch (e: Exception) {
-                say("Error: ${e.message}")
+                say("Error: $e")
             }
             runOnUiThread {
                 spin.cancel()
