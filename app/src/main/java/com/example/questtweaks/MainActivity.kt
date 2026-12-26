@@ -142,12 +142,32 @@ class MainActivity : Activity() {
         btn.scaleX = 1f; btn.scaleY = 1f
     }
 
-    // Tries to open the developer / wireless debugging settings, with fallbacks.
+    // Opens the real Android Settings app (com.android.settings), not Quest's own menu.
+    // Tries wireless debugging first, then developer options, then the main Android settings.
     private fun openSettings() {
+        // First: find the app named "System Settings" and launch it.
+        try {
+            val pm = packageManager
+            val match = pm.getInstalledApplications(0).firstOrNull {
+                pm.getApplicationLabel(it).toString()
+                    .contains("system settings", ignoreCase = true)
+            }
+            val launch = match?.let { pm.getLaunchIntentForPackage(it.packageName) }
+            if (launch != null) {
+                startActivity(launch)
+                return
+            }
+        } catch (e: Exception) {
+            // fall through to the other attempts
+        }
+        val pkg = "com.android.settings"
         val attempts = listOf(
-            Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
-            Intent(Settings.ACTION_SETTINGS),
-            Intent(Settings.ACTION_WIRELESS_SETTINGS)
+            Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                .setPackage(pkg)
+                .putExtra(":settings:fragment_args_key", "toggle_adb_wireless"),
+            Intent().setClassName(pkg, "$pkg.Settings\$DevelopmentSettingsDashboardActivity"),
+            Intent().setClassName(pkg, "$pkg.Settings"),
+            Intent(Settings.ACTION_SETTINGS).setPackage(pkg)
         )
         for (i in attempts) {
             try {
@@ -159,7 +179,7 @@ class MainActivity : Activity() {
         }
         Toast.makeText(
             this,
-            "This headset blocked the settings page. Turn on wireless debugging from the Developer settings in your headset.",
+            "Android Settings is blocked on this headset, so the app can't open it.",
             Toast.LENGTH_LONG
         ).show()
     }
