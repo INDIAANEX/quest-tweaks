@@ -3,10 +3,12 @@ package com.example.questtweaks
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
@@ -27,13 +29,13 @@ class MainActivity : Activity() {
     // Edit these if you want different values, then rebuild.
     private val port = 5555
     private val cmds = listOf(
-        "setprop debug.oculus.textureWidth 900",
-        "setprop debug.oculus.textureHeight 900",
+        "setprop debug.oculus.textureWidth 500",
+        "setprop debug.oculus.textureHeight 500",
         "setprop debug.oculus.foveation.level 4",
         "setprop debug.oculus.foveation.dynamic 1",
         "setprop debug.oculus.refreshRate 120",
-        "setprop debug.oculus.cpuLevel 8",
-        "setprop debug.oculus.gpuLevel 7",
+        "setprop debug.oculus.cpuLevel 5",
+        "setprop debug.oculus.gpuLevel 5",
         "setprop debug.oculus.swapInterval 0",
         "setprop debug.oculus.forcePacing 0",
         "setprop debug.oculus.framePacing 0",
@@ -84,6 +86,19 @@ class MainActivity : Activity() {
         }
         root.addView(btn, LinearLayout.LayoutParams(720, 240))
 
+        val settingsBtn = Button(this).apply {
+            text = "ANDROID SETTINGS"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = 60f
+                setColor(Color.parseColor("#33000000"))
+                setStroke(4, Color.parseColor("#00E5FF"))
+            }
+            setOnClickListener { openSettings() }
+        }
+        root.addView(settingsBtn, LinearLayout.LayoutParams(720, 140).apply { topMargin = 32 })
+
         log = TextView(this).apply { textSize = 16f; setTextColor(Color.LTGRAY) }
         root.addView(ScrollView(this).apply { addView(log) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -125,6 +140,28 @@ class MainActivity : Activity() {
     private fun stopPulse() {
         pulse?.cancel(); pulseY?.cancel()
         btn.scaleX = 1f; btn.scaleY = 1f
+    }
+
+    // Tries to open the developer / wireless debugging settings, with fallbacks.
+    private fun openSettings() {
+        val attempts = listOf(
+            Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS),
+            Intent(Settings.ACTION_WIRELESS_SETTINGS)
+        )
+        for (i in attempts) {
+            try {
+                startActivity(i)
+                return
+            } catch (e: Exception) {
+                // try the next one
+            }
+        }
+        Toast.makeText(
+            this,
+            "This headset blocked the settings page. Turn on wireless debugging from the Developer settings in your headset.",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun say(msg: String) = runOnUiThread { log.append(msg + "\n") }
