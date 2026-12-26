@@ -24,6 +24,7 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var btn: Button
     private lateinit var log: TextView
+    private lateinit var scroller: ScrollView
     private var bgAnim: ValueAnimator? = null
     private var pulse: ObjectAnimator? = null
     private var pulseY: ObjectAnimator? = null
@@ -101,18 +102,33 @@ class MainActivity : Activity() {
             }
             setOnClickListener { optimize() }
         }
-        root.addView(btn, LinearLayout.LayoutParams(720, 240))
+        root.addView(btn, LinearLayout.LayoutParams(720, 200))
 
         root.addView(outlineButton("PAIR / CONNECT", 20f) { showPair() },
-            LinearLayout.LayoutParams(720, 140).apply { topMargin = 32 })
+            LinearLayout.LayoutParams(720, 110).apply { topMargin = 24 })
         root.addView(outlineButton("ANDROID SETTINGS", 20f) { if (openSettings()) showPair() },
-            LinearLayout.LayoutParams(720, 140).apply { topMargin = 24 })
+            LinearLayout.LayoutParams(720, 110).apply { topMargin = 16 })
 
-        log = TextView(this).apply { textSize = 16f; setTextColor(Color.LTGRAY) }
-        root.addView(ScrollView(this).apply { addView(log) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                .apply { topMargin = 48 })
-        setContentView(root)
+        log = TextView(this).apply {
+            textSize = 16f
+            setTextColor(Color.LTGRAY)
+            setTextIsSelectable(true)
+            minHeight = 420
+            setPadding(16, 16, 16, 16)
+            setBackgroundColor(Color.parseColor("#66000000"))
+            text = "Log:\n"
+        }
+        root.addView(log, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = 40 })
+
+        scroller = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(bg)
+            addView(root, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        setContentView(scroller)
 
         bgAnim = ValueAnimator.ofFloat(0f, 360f).apply {
             duration = 14000
@@ -167,7 +183,21 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun say(msg: String) = runOnUiThread { log.append(msg + "\n") }
+    // Runs a command; if the link went stale, reconnects once and retries.
+    private fun shellRetry(m: AbsAdbConnectionManager, cmd: String): String {
+        try {
+            return shell(m, cmd)
+        } catch (first: Exception) {
+            try { m.disconnect() } catch (ignored: Exception) {}
+            if (!ensureConnected(m)) throw first
+            return shell(m, cmd)
+        }
+    }
+
+    private fun say(msg: String) = runOnUiThread {
+        log.append(msg + "\n")
+        scroller.post { scroller.fullScroll(View.FOCUS_DOWN) }
+    }
 
     // ---------- OPTIMIZE ----------
 
@@ -193,7 +223,7 @@ class MainActivity : Activity() {
                     for (c in cmds) {
                         val name = c.removePrefix("setprop debug.oculus.")
                         try {
-                            val out = shell(m, c)
+                            val out = shellRetry(m, c)
                             say(name + (if (out.isNotEmpty()) " -> $out" else " ok"))
                             applied++
                         } catch (e: Exception) {
