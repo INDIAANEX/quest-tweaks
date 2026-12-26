@@ -3,19 +3,22 @@ package com.example.questtweaks
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.*
-import dadb.AdbKeyPair
-import dadb.Dadb
-import java.io.File
+import io.github.muntashirakon.adb.AbsAdbConnectionManager
 
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
@@ -26,8 +29,9 @@ class MainActivity : Activity() {
     private var pulseY: ObjectAnimator? = null
     private var running = false
 
+    private val bg = Color.parseColor("#121212")
+
     // Edit these if you want different values, then rebuild.
-    private val port = 5555
     private val cmds = listOf(
         "setprop debug.oculus.textureWidth 500",
         "setprop debug.oculus.textureHeight 500",
@@ -50,6 +54,19 @@ class MainActivity : Activity() {
         "setprop debug.oculus.sharpening 0",
         "setprop debug.oculus.motionSmoothing 0"
     )
+
+    private fun outlineButton(label: String, size: Float, onClick: () -> Unit) =
+        Button(this).apply {
+            text = label
+            textSize = size
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = 60f
+                setColor(Color.parseColor("#33000000"))
+                setStroke(4, Color.parseColor("#00E5FF"))
+            }
+            setOnClickListener { onClick() }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,18 +103,10 @@ class MainActivity : Activity() {
         }
         root.addView(btn, LinearLayout.LayoutParams(720, 240))
 
-        val settingsBtn = Button(this).apply {
-            text = "ANDROID SETTINGS"
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                cornerRadius = 60f
-                setColor(Color.parseColor("#33000000"))
-                setStroke(4, Color.parseColor("#00E5FF"))
-            }
-            setOnClickListener { openSettings() }
-        }
-        root.addView(settingsBtn, LinearLayout.LayoutParams(720, 140).apply { topMargin = 32 })
+        root.addView(outlineButton("PAIR / CONNECT", 20f) { showPair() },
+            LinearLayout.LayoutParams(720, 140).apply { topMargin = 32 })
+        root.addView(outlineButton("ANDROID SETTINGS", 20f) { openSettings() },
+            LinearLayout.LayoutParams(720, 140).apply { topMargin = 24 })
 
         log = TextView(this).apply { textSize = 16f; setTextColor(Color.LTGRAY) }
         root.addView(ScrollView(this).apply { addView(log) },
@@ -105,7 +114,6 @@ class MainActivity : Activity() {
                 .apply { topMargin = 48 })
         setContentView(root)
 
-        // Animated background: slowly shifting dark neon gradient.
         bgAnim = ValueAnimator.ofFloat(0f, 360f).apply {
             duration = 14000
             repeatCount = ValueAnimator.INFINITE
@@ -119,11 +127,9 @@ class MainActivity : Activity() {
             }
             start()
         }
-
         startPulse()
     }
 
-    // Idle animation: gentle breathing pulse.
     private fun startPulse() {
         pulse = ObjectAnimator.ofFloat(btn, "scaleX", 1f, 1.06f).apply {
             duration = 900; repeatCount = ValueAnimator.INFINITE
@@ -142,10 +148,155 @@ class MainActivity : Activity() {
         btn.scaleX = 1f; btn.scaleY = 1f
     }
 
-    // Opens the real Android Settings app (com.android.settings), not Quest's own menu.
-    // Tries wireless debugging first, then developer options, then the main Android settings.
+    // ---------- ADB helpers (always call from a background thread) ----------
+
+    private fun manager(): AbsAdbConnectionManager =
+        AdbConnectionManager.getInstance(applicationContext)
+
+    private fun ensureConnected(m: AbsAdbConnectionManager): Boolean {
+        if (m.isConnected()) return true
+        return try { m.autoConnect(applicationContext, 7000) } catch (e: Exception) { false }
+    }
+
+    private fun shell(m: AbsAdbConnectionManager, cmd: String): String {
+        val s = m.openStream("shell:$cmd")
+        return try {
+            s.openInputStream().readBytes().toString(Charsets.UTF_8).trim()
+        } finally {
+            s.close()
+        }
+    }
+
+    private fun say(msg: String) = runOnUiThread { log.append(msg + "\n") }
+
+    // ---------- OPTIMIZE ----------
+
+    private fun optimize() {
+        if (running) return
+        running = true
+        stopPulse()
+        btn.text = "OPTIMIZING..."
+        val spin = ObjectAnimator.ofFloat(btn, "rotationX", 0f, 360f).apply {
+            duration = 1200; repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator(); start()
+        }
+        Thread {
+            var ok = false
+            try {
+                say("Connecting...")
+                val m = manager()
+                if (!ensureConnected(m)) {
+                    say("Not connected. Tap PAIR / CONNECT first (wireless debugging must be on).")
+                } else {
+                    for (c in cmds) {
+                        val out = shell(m, c)
+                        say(c.removePrefix("setprop debug.oculus.") + (if (out.isNotEmpty()) " $out" else " ok"))
+                    }
+                    say("Done. Restart the game.")
+                    ok = true
+                }
+            } catch (e: Exception) {
+                say("Error: ${e.message}")
+            }
+            runOnUiThread {
+                spin.cancel()
+                btn.rotationX = 0f
+                btn.text = if (ok) "DONE ✓" else "TRY AGAIN"
+                running = false
+                btn.postDelayed({
+                    if (!running) { btn.text = "OPTIMIZE"; startPulse() }
+                }, 2500)
+            }
+        }.start()
+    }
+
+    // ---------- PAIR / CONNECT window: just a pairing code and a port ----------
+
+    private fun showPair() {
+        val dlg = Dialog(this)
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            setPadding(48, 48, 48, 48)
+        }
+        box.addView(TextView(this).apply {
+            text = "PAIR / CONNECT"
+            textSize = 30f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        })
+        box.addView(TextView(this).apply {
+            text = "Open Wireless debugging > Pair device with pairing code, leave that popup open, then type the code and port it shows."
+            textSize = 15f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, 16, 0, 24)
+        })
+
+        fun input(hintText: String) = EditText(this).apply {
+            hint = hintText
+            setHintTextColor(Color.GRAY)
+            setTextColor(Color.WHITE)
+            textSize = 22f
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine()
+        }
+        val code = input("Pairing code")
+        val port = input("Port")
+        box.addView(code)
+        box.addView(port)
+
+        val status = TextView(this).apply {
+            textSize = 16f
+            setTextColor(Color.parseColor("#00E5FF"))
+            setPadding(0, 24, 0, 24)
+        }
+        fun setStatus(t: String) = runOnUiThread { status.text = t }
+
+        box.addView(outlineButton("PAIR & CONNECT", 22f) {
+            val c = code.text.toString().trim()
+            val p = port.text.toString().trim().toIntOrNull()
+            if (c.isEmpty() || p == null) {
+                status.text = "Enter both the pairing code and the port."
+                return@outlineButton
+            }
+            status.text = "Pairing..."
+            Thread {
+                try {
+                    val m = manager()
+                    if (!m.pair(p, c)) {
+                        setStatus("Pairing failed. Check the code and port, and keep the pairing popup open.")
+                        return@Thread
+                    }
+                    setStatus("Paired. Connecting...")
+                    if (ensureConnected(m)) {
+                        setStatus("Connected! Close this and press OPTIMIZE.")
+                    } else {
+                        setStatus("Paired, but couldn't find the connect port. Keep Wireless debugging on and Wi-Fi connected, then press OPTIMIZE.")
+                    }
+                } catch (e: Exception) {
+                    setStatus("Error: ${e.message}")
+                }
+            }.start()
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 140)
+            .apply { topMargin = 16 })
+
+        box.addView(status)
+        box.addView(View(this), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        box.addView(outlineButton("Close", 20f) { dlg.dismiss() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 120))
+
+        dlg.setContentView(box)
+        dlg.show()
+        val dm = resources.displayMetrics
+        dlg.window?.setBackgroundDrawable(ColorDrawable(bg))
+        dlg.window?.setLayout((dm.widthPixels * 0.9).toInt(), (dm.heightPixels * 0.9).toInt())
+    }
+
+    // ---------- ANDROID SETTINGS ----------
+
     private fun openSettings() {
-        // First: find the app named "System Settings" and launch it.
         try {
             val pm = packageManager
             val match = pm.getInstalledApplications(0).firstOrNull {
@@ -158,7 +309,7 @@ class MainActivity : Activity() {
                 return
             }
         } catch (e: Exception) {
-            // fall through to the other attempts
+            // fall through
         }
         val pkg = "com.android.settings"
         val attempts = listOf(
@@ -182,49 +333,6 @@ class MainActivity : Activity() {
             "Android Settings is blocked on this headset, so the app can't open it.",
             Toast.LENGTH_LONG
         ).show()
-    }
-
-    private fun say(msg: String) = runOnUiThread { log.append(msg + "\n") }
-
-    private fun optimize() {
-        if (running) return
-        running = true
-        stopPulse()
-        btn.text = "OPTIMIZING..."
-        // Spin animation while working.
-        val spin = ObjectAnimator.ofFloat(btn, "rotationX", 0f, 360f).apply {
-            duration = 1200; repeatCount = ValueAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator(); start()
-        }
-        Thread {
-            var ok = false
-            try {
-                val priv = File(filesDir, "adbkey")
-                val pub = File(filesDir, "adbkey.pub")
-                if (!priv.exists()) AdbKeyPair.generate(priv, pub)
-                val keys = AdbKeyPair.read(priv, pub)
-                say("Connecting...")
-                Dadb.create("localhost", port, keys).use { d ->
-                    for (c in cmds) {
-                        val r = d.shell(c)
-                        say(c.removePrefix("setprop debug.oculus.") + " " + r.allOutput.trim())
-                    }
-                }
-                say("Done. Restart the game.")
-                ok = true
-            } catch (e: Exception) {
-                say("Error: ${e.message}")
-            }
-            runOnUiThread {
-                spin.cancel()
-                btn.rotationX = 0f
-                btn.text = if (ok) "DONE ✓" else "TRY AGAIN"
-                running = false
-                btn.postDelayed({
-                    if (!running) { btn.text = "OPTIMIZE"; startPulse() }
-                }, 2500)
-            }
-        }.start()
     }
 
     override fun onDestroy() {

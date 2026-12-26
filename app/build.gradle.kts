@@ -23,5 +23,8 @@ android {
 }
 
 dependencies {
-    implementation("dev.mobile:dadb:1.2.10")
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("com.github.MuntashirAkon:sun-security-android:1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+    implementation("androidx.annotation:annotation:1.8.0")
 }
