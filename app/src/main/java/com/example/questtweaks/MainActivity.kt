@@ -105,7 +105,7 @@ class MainActivity : Activity() {
 
         root.addView(outlineButton("PAIR / CONNECT", 20f) { showPair() },
             LinearLayout.LayoutParams(720, 140).apply { topMargin = 32 })
-        root.addView(outlineButton("ANDROID SETTINGS", 20f) { openSettings() },
+        root.addView(outlineButton("ANDROID SETTINGS", 20f) { if (openSettings()) showPair() },
             LinearLayout.LayoutParams(720, 140).apply { topMargin = 24 })
 
         log = TextView(this).apply { textSize = 16f; setTextColor(Color.LTGRAY) }
@@ -296,7 +296,11 @@ class MainActivity : Activity() {
 
     // ---------- ANDROID SETTINGS ----------
 
-    private fun openSettings() {
+    // Opens Android Settings in its OWN window beside this app, so both stay on screen.
+    private fun openSettings(): Boolean {
+        val side = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+            Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
         try {
             val pm = packageManager
             val match = pm.getInstalledApplications(0).firstOrNull {
@@ -305,8 +309,9 @@ class MainActivity : Activity() {
             }
             val launch = match?.let { pm.getLaunchIntentForPackage(it.packageName) }
             if (launch != null) {
+                launch.addFlags(side)
                 startActivity(launch)
-                return
+                return true
             }
         } catch (e: Exception) {
             // fall through
@@ -322,8 +327,9 @@ class MainActivity : Activity() {
         )
         for (i in attempts) {
             try {
+                i.addFlags(side)
                 startActivity(i)
-                return
+                return true
             } catch (e: Exception) {
                 // try the next one
             }
@@ -333,6 +339,7 @@ class MainActivity : Activity() {
             "Android Settings is blocked on this headset, so the app can't open it.",
             Toast.LENGTH_LONG
         ).show()
+        return false
     }
 
     override fun onDestroy() {
