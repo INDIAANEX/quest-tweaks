@@ -176,11 +176,31 @@ class MainActivity : Activity() {
 
     private fun shell(m: AbsAdbConnectionManager, cmd: String): String {
         val s = m.openStream("shell:$cmd")
-        return try {
-            s.openInputStream().readBytes().toString(Charsets.UTF_8).trim()
+        // Safety net: if the stream never finishes, close it after 6 seconds.
+        val watchdog = Thread {
+            try {
+                Thread.sleep(6000)
+                s.close()
+            } catch (e: Exception) {
+                // finished in time
+            }
+        }.apply { isDaemon = true; start() }
+        val out = java.io.ByteArrayOutputStream()
+        try {
+            val input = s.openInputStream()
+            val buf = ByteArray(4096)
+            while (true) {
+                // libadb can throw "Stream closed" when a command ends with little or no
+                // output. The command has already run, so treat that as end of output.
+                val n = try { input.read(buf) } catch (e: java.io.IOException) { -1 }
+                if (n < 0) break
+                out.write(buf, 0, n)
+            }
         } finally {
-            s.close()
+            watchdog.interrupt()
+            try { s.close() } catch (e: Exception) { }
         }
+        return out.toString("UTF-8").trim()
     }
 
     // Runs a command; if the link went stale, reconnects once and retries.
@@ -229,6 +249,13 @@ class MainActivity : Activity() {
                         } catch (e: Exception) {
                             say("$name FAILED: $e")
                         }
+                    }
+                    try {
+                        val w = shell(m, "getprop debug.oculus.textureWidth")
+                        val h = shell(m, "getprop debug.oculus.textureHeight")
+                        say("Check: resolution is now ${w}x${h}")
+                    } catch (e: Exception) {
+                        say("Check failed: $e")
                     }
                     say("$applied/${cmds.size} commands ran. Restart the game.")
                     ok = applied > 0
