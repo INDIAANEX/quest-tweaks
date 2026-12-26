@@ -25,6 +25,7 @@ class MainActivity : Activity() {
     private lateinit var btn: Button
     private lateinit var log: TextView
     private lateinit var scroller: ScrollView
+    private lateinit var lowerBtn: Button
     private var bgAnim: ValueAnimator? = null
     private var pulse: ObjectAnimator? = null
     private var pulseY: ObjectAnimator? = null
@@ -55,6 +56,9 @@ class MainActivity : Activity() {
         "setprop debug.oculus.sharpening 0",
         "setprop debug.oculus.motionSmoothing 0"
     )
+
+    // Same as the main list, minus swapInterval.
+    private val lowerCmds get() = cmds.filter { !it.contains("swapInterval") }
 
     private fun outlineButton(label: String, size: Float, onClick: () -> Unit) =
         Button(this).apply {
@@ -103,6 +107,22 @@ class MainActivity : Activity() {
             setOnClickListener { optimize() }
         }
         root.addView(btn, LinearLayout.LayoutParams(720, 200))
+
+        lowerBtn = Button(this).apply {
+            text = "LOWER OPTIMIZATION"
+            textSize = 22f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#FF9100"), Color.parseColor("#FF4081"))
+            ).apply {
+                cornerRadius = 70f
+                setStroke(5, Color.WHITE)
+            }
+            setOnClickListener { optimize(lowerCmds, lowerBtn, "LOWER OPTIMIZATION") }
+        }
+        root.addView(lowerBtn, LinearLayout.LayoutParams(720, 140).apply { topMargin = 24 })
 
         root.addView(outlineButton("PAIR / CONNECT", 20f) { showPair() },
             LinearLayout.LayoutParams(720, 110).apply { topMargin = 24 })
@@ -221,12 +241,12 @@ class MainActivity : Activity() {
 
     // ---------- OPTIMIZE ----------
 
-    private fun optimize() {
+    private fun optimize(list: List<String> = cmds, b: Button = btn, label: String = "OPTIMIZE") {
         if (running) return
         running = true
-        stopPulse()
-        btn.text = "OPTIMIZING..."
-        val spin = ObjectAnimator.ofFloat(btn, "rotationX", 0f, 360f).apply {
+        if (b === btn) stopPulse()
+        b.text = "OPTIMIZING..."
+        val spin = ObjectAnimator.ofFloat(b, "rotationX", 0f, 360f).apply {
             duration = 1200; repeatCount = ValueAnimator.INFINITE
             interpolator = AccelerateDecelerateInterpolator(); start()
         }
@@ -238,9 +258,9 @@ class MainActivity : Activity() {
                 if (!ensureConnected(m)) {
                     say("Not connected. Tap PAIR / CONNECT first (wireless debugging must be on).")
                 } else {
-                    say("Connected. Running ${cmds.size} commands...")
+                    say("Connected. Running ${list.size} commands...")
                     var applied = 0
-                    for (c in cmds) {
+                    for (c in list) {
                         val name = c.removePrefix("setprop debug.oculus.")
                         try {
                             val out = shellRetry(m, c)
@@ -257,7 +277,7 @@ class MainActivity : Activity() {
                     } catch (e: Exception) {
                         say("Check failed: $e")
                     }
-                    say("$applied/${cmds.size} commands ran. Restart the game.")
+                    say("$applied/${list.size} commands ran. Restart the game.")
                     ok = applied > 0
                 }
             } catch (e: Exception) {
@@ -265,11 +285,14 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 spin.cancel()
-                btn.rotationX = 0f
-                btn.text = if (ok) "DONE ✓" else "TRY AGAIN"
+                b.rotationX = 0f
+                b.text = if (ok) "DONE ✓" else "TRY AGAIN"
                 running = false
-                btn.postDelayed({
-                    if (!running) { btn.text = "OPTIMIZE"; startPulse() }
+                b.postDelayed({
+                    if (!running) {
+                        b.text = label
+                        if (b === btn) startPulse()
+                    }
                 }, 2500)
             }
         }.start()
